@@ -11,6 +11,7 @@ type SendModalFormProps = {
   chainLabel: string;
   recipient: string;
   amount: string;
+  nativeAmountPreview?: string;
   isAddressValid: boolean;
   isAmountValid: boolean;
   fieldErrors: SendFieldErrors;
@@ -34,6 +35,7 @@ export const SendModalForm = ({
   chainLabel,
   recipient,
   amount,
+  nativeAmountPreview,
   isAddressValid,
   isAmountValid,
   fieldErrors,
@@ -49,7 +51,9 @@ export const SendModalForm = ({
       onRecipientChange={onRecipientChange}
     />
     <AmountField
+      chainLabel={chainLabel}
       amount={amount}
+      nativeAmountPreview={nativeAmountPreview}
       isAmountValid={isAmountValid}
       fieldErrors={fieldErrors}
       onAmountChange={onAmountChange}
@@ -83,19 +87,31 @@ const RecipientField = ({
 );
 
 const AmountField = ({
+  chainLabel,
   amount,
+  nativeAmountPreview,
   isAmountValid,
   fieldErrors,
   onAmountChange,
 }: Pick<
   SendModalFormProps,
-  "amount" | "isAmountValid" | "fieldErrors" | "onAmountChange"
+  | "chainLabel"
+  | "amount"
+  | "nativeAmountPreview"
+  | "isAmountValid"
+  | "fieldErrors"
+  | "onAmountChange"
 >) => (
   <div className="space-y-1">
+    {amount && nativeAmountPreview ? (
+      <div className="text-xs text-muted-foreground">
+        ≈ {nativeAmountPreview} {chainLabel}
+      </div>
+    ) : null}
     <Input
       type="text"
       inputMode="decimal"
-      placeholder="Amount"
+      placeholder="Amount (USD)"
       value={amount}
       onChange={(e) => {
         const v = e.target.value;

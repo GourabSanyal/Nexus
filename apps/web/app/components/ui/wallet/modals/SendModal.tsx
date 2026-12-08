@@ -19,6 +19,9 @@ import { SendModalProps } from "@/app/types/wallet";
 import { SendModalForm } from "./send/SendModalForm";
 import { getSendErrorMessage } from "./send/getSendErrorMessage";
 import { useWalletVault } from "@/app/lib/contexts/WalletVaultContext";
+import { useNativeTokenPrices } from "@/app/hooks/useNativeTokenPrices";
+import { nativeSymbolForChain } from "@/app/lib/prices/formatUsdDisplay";
+import { usdToNativeAmount } from "@/app/lib/prices/usdToNativeAmount";
 
 const SendModal = ({
   isOpen,
@@ -35,6 +38,7 @@ const SendModal = ({
     chainEnum: chainEnumFromHook,
   } = useSendModal({ walletId });
   const vault = useWalletVault();
+  const { prices } = useNativeTokenPrices();
 
   const [recipient, setRecipient] = useState<string>("");
   const [amount, setAmount] = useState<string>("");
@@ -48,18 +52,58 @@ const SendModal = ({
     [balance, chain]
   );
 
+  const nativeAmount = useMemo(() => {
+    if (!amount) {
+      return { value: "", error: undefined as string | undefined };
+    }
+
+    const symbol = nativeSymbolForChain(chainEnumFromHook);
+    const priceUsd = prices?.[symbol];
+    if (!priceUsd) {
+      return { value: "", error: "Price unavailable" };
+    }
+
+    try {
+      return {
+        value: usdToNativeAmount(
+          amount,
+          priceUsd,
+          getChainAmountDecimals(chain)
+        ),
+        error: undefined as string | undefined,
+      };
+    } catch (error: unknown) {
+      return {
+        value: "",
+        error:
+          error instanceof Error ? error.message : "Amount is invalid",
+      };
+    }
+  }, [amount, chain, chainEnumFromHook, prices]);
+
   const validationResult = useMemo(
     () =>
       validateSendInput({
         chain,
         recipient,
-        amount,
+        amount: nativeAmount.value,
         maxAmount: maxBalance,
       }),
-    [amount, chain, maxBalance, recipient]
+    [chain, maxBalance, nativeAmount.value, recipient]
   );
 
   const fieldErrors = useMemo(() => {
+    if (nativeAmount.error) {
+      const recipientError = validationResult.success
+        ? undefined
+        : validationResult.error.flatten().fieldErrors.recipient?.[0];
+
+      return {
+        recipient: recipientError,
+        amount: amount ? nativeAmount.error : undefined,
+      };
+    }
+
     const errors = validationResult.success
       ? {}
       : validationResult.error.flatten().fieldErrors;
@@ -68,10 +112,11 @@ const SendModal = ({
       recipient: errors.recipient?.[0],
       amount: errors.amount?.[0],
     };
-  }, [validationResult]);
+  }, [amount, nativeAmount.error, validationResult]);
 
   const isAddressValid = Boolean(recipient) && !fieldErrors.recipient;
-  const isAmountValid = Boolean(amount) && !fieldErrors.amount;
+  const isAmountValid =
+    Boolean(amount) && Boolean(nativeAmount.value) && !fieldErrors.amount;
 
   if (!wallet || !adapter) {
     return null;
@@ -80,7 +125,9 @@ const SendModal = ({
   const currencySymbol = adapter.getCurrencySymbol();
 
   const handleSend = async () => {
-    if (!isAmountValid || !isAddressValid || isSending) return;
+    if (!isAmountValid || !isAddressValid || isSending || !nativeAmount.value) {
+      return;
+    }
 
     if (!vault.isUnlocked) {
       toast.error("Unlock your wallet to send transactions");
@@ -102,7 +149,7 @@ const SendModal = ({
         from: wallet.publicKey,
         privateKey,
         to: recipient,
-        amount,
+        amount: nativeAmount.value,
       });
 
       toast.success(`Transaction submitted: ${result.id}`);
@@ -135,6 +182,7 @@ const SendModal = ({
           currencySymbol={currencySymbol}
           recipient={recipient}
           amount={amount}
+          nativeAmountPreview={nativeAmount.value}
           isAddressValid={isAddressValid}
           isAmountValid={isAmountValid}
           fieldErrors={fieldErrors}
@@ -162,6 +210,7 @@ const SendModalBody = ({
   currencySymbol,
   recipient,
   amount,
+  nativeAmountPreview,
   isAddressValid,
   isAmountValid,
   fieldErrors,
@@ -174,6 +223,7 @@ const SendModalBody = ({
   currencySymbol: string;
   recipient: string;
   amount: string;
+  nativeAmountPreview?: string;
   isAddressValid: boolean;
   isAmountValid: boolean;
   fieldErrors: { recipient?: string; amount?: string };
@@ -188,6 +238,7 @@ const SendModalBody = ({
       chainLabel={currencySymbol}
       recipient={recipient}
       amount={amount}
+      nativeAmountPreview={nativeAmountPreview}
       isAddressValid={isAddressValid}
       isAmountValid={isAmountValid}
       fieldErrors={fieldErrors}
